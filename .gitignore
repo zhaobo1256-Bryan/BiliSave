@@ -1,0 +1,8 @@
+dist/
+bin/
+obj/
+*.exe
+*.mp4
+*.zip
+*.TikTok-*.txt
+.vs/
