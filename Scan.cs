@@ -16,15 +16,15 @@ static class Scan {
  public static string Output(string exe,string args){
   using(var p=Process.Start(new ProcessStartInfo(exe,args){UseShellExecute=false,RedirectStandardOutput=true,CreateNoWindow=true})){
    var text=p.StandardOutput.ReadToEndAsync();
-   if(!p.WaitForExit(45000)){p.Kill();throw new Exception("抽帧超时");}
-   if(p.ExitCode!=0)throw new Exception("无法读取本地视频，请检查 FFmpeg 或文件格式。");
+   if(!p.WaitForExit(45000)){p.Kill();throw new Exception(I.T("抽帧超时","Frame extraction timed out"));}
+   if(p.ExitCode!=0)throw new Exception(I.T("无法读取本地视频，请检查 FFmpeg 或文件格式。","Cannot read video. Check FFmpeg and the file format."));
    return text.Result.Trim();
   }
  }
  public static List<byte[]> Frames(string bin,string path){
   string source=" \""+path+"\"";
   double duration=double.Parse(Output(Path.Combine(bin,"ffprobe.exe"),"-v error -show_entries format=duration -of csv=p=0"+source),CultureInfo.InvariantCulture);
-  if(!(duration>0)||double.IsInfinity(duration))throw new Exception("无法读取视频时长");
+  if(!(duration>0)||double.IsInfinity(duration))throw new Exception(I.T("无法读取视频时长","Cannot read duration"));
   var result=new List<byte[]>();
   var tmp=Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N"))).FullName;
   try{
@@ -36,7 +36,7 @@ static class Scan {
     if(bytes.Length>0&&!result.Any(b=>b.SequenceEqual(bytes)))result.Add(bytes);
    }
   }finally{Directory.Delete(tmp,true);}
-  if(result.Count==0)throw new Exception("未能抽取画面");
+  if(result.Count==0)throw new Exception(I.T("未能抽取画面","No frames extracted"));
   return result;
  }
  public static string Candidate(string url){
@@ -48,13 +48,13 @@ static class Scan {
  public static string Title(string path){
   string t=Regex.Replace(Path.GetFileNameWithoutExtension(path),@"\s*\[BV\w{10}\]\s*P\d+$","").Trim();
   t=Regex.Replace(t,@"[^\p{L}\p{N}\s]+"," ").Trim();
-  if(t.Length<2||Regex.IsMatch(t,@"^(?:BV\w{10}|IMG\s*\d+|\d+)$"))throw new Exception("文件名缺少可搜索的标题");
+  if(t.Length<2||Regex.IsMatch(t,@"^(?:BV\w{10}|IMG\s*\d+|\d+)$"))throw new Exception(I.T("文件名缺少可搜索的标题","No searchable title in the filename"));
   return t.Substring(0,Math.Min(t.Length,70));
  }
  static byte[] Get(string url,bool image){
   for(int i=0;i<4;i++){
    var u=new Uri(url);
-   if(u.Scheme!="https"||!u.IsDefaultPort||!Regex.IsMatch(u.Host,image?@"(^|\.)(tiktokcdn(?:-us|-eu)?\.com|tiktokcdn-us\.com|tiktok\.com|tiktokv\.com|byteimg\.com|ibytedtos\.com|muscdn\.com|ttwstatic\.com|tiktokcdn-eu\.com|tiktokcdn\.us)$":@"^(www\.bing\.com|html\.duckduckgo\.com|www\.tiktok\.com)$"))throw new Exception("来源不支持 "+u.Host);
+   if(u.Scheme!="https"||!u.IsDefaultPort||!Regex.IsMatch(u.Host,image?@"(^|\.)(tiktokcdn(?:-us|-eu)?\.com|tiktokcdn-us\.com|tiktok\.com|tiktokv\.com|byteimg\.com|ibytedtos\.com|muscdn\.com|ttwstatic\.com|tiktokcdn-eu\.com|tiktokcdn\.us)$":@"^(www\.bing\.com|html\.duckduckgo\.com|www\.tiktok\.com)$"))throw new Exception(I.T("来源不支持 ","Unsupported host: ")+u.Host);
    var r=(HttpWebRequest)WebRequest.Create(u);
    if(image){r.Referer="https://www.tiktok.com/";r.Accept="image/jpeg,image/png,image/webp,image/*;q=0.8";}r.Timeout=9000;r.ReadWriteTimeout=9000;r.AllowAutoRedirect=false;r.UserAgent="BiliSave/1.2 (Windows; public video search)";
    r.AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate;
@@ -62,12 +62,12 @@ static class Scan {
     if((int)res.StatusCode>=300){url=new Uri(u,res.Headers["Location"]).AbsoluteUri;continue;}
     using(var stream=res.GetResponseStream())using(var b=new MemoryStream()){
      byte[] buf=new byte[16384];int n;
-     while((n=stream.Read(buf,0,buf.Length))>0){b.Write(buf,0,n);if(b.Length>6000000)throw new Exception("响应过大");}
+     while((n=stream.Read(buf,0,buf.Length))>0){b.Write(buf,0,n);if(b.Length>6000000)throw new Exception(I.T("响应过大","Response too large"));}
      return b.ToArray();
     }
    }
   }
-  throw new Exception("重定向过多");
+  throw new Exception(I.T("重定向过多","Too many redirects"));
  }
  public static List<string> Parse(string html,bool rss){
   var links=new List<string>();
@@ -113,63 +113,63 @@ static class Scan {
    Match m=Regex.Match(tag.Value,@"\bcontent\s*=\s*(['""])(.*?)\1",RegexOptions.IgnoreCase);
    if(m.Success)return WebUtility.HtmlDecode(m.Groups[2].Value);
   }
-  throw new Exception("没有公开封面标签");
+  throw new Exception(I.T("没有公开封面标签","No public thumbnail tag"));
  }
  static string Embed(string link){
   string json=Encoding.UTF8.GetString(Get("https://www.tiktok.com/oembed?url="+Uri.EscapeDataString(link),false)).TrimStart('\uFEFF',' ','\r','\n');
-  if(!json.StartsWith("{"))throw new Exception("未返回 JSON");
+  if(!json.StartsWith("{"))throw new Exception(I.T("未返回 JSON","Expected JSON"));
   var data=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(json);
   object value;
-  if(!data.TryGetValue("thumbnail_url",out value)||string.IsNullOrWhiteSpace(value as string))throw new Exception("缺少 thumbnail_url");
+  if(!data.TryGetValue("thumbnail_url",out value)||string.IsNullOrWhiteSpace(value as string))throw new Exception(I.T("缺少 thumbnail_url","Missing thumbnail_url"));
   return WebUtility.HtmlDecode((string)value);
  }
  static byte[] Tool(string bin,string link,string dir){
-  if(!Regex.IsMatch(link,@"^https://www\.tiktok\.com/@[\w.-]+/video/\d{8,24}$"))throw new Exception("非标准视频链接");
+  if(!Regex.IsMatch(link,@"^https://www\.tiktok\.com/@[\w.-]+/video/\d{8,24}$"))throw new Exception(I.T("非标准视频链接","Nonstandard video link"));
   var exe=Path.Combine(bin,"yt-dlp.exe");
   var info=new ProcessStartInfo(exe,"--ignore-config --no-playlist --no-progress --no-warnings --socket-timeout 8 --retries 0 --extractor-retries 0 --encoding utf-8 --skip-download --write-thumbnail --convert-thumbnails jpg --ffmpeg-location \""+bin+"\" -o \"cover.%(ext)s\" -- \""+link+"\""){WorkingDirectory=dir,UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true,StandardErrorEncoding=Encoding.UTF8};
   using(var p=Process.Start(info)){
    p.BeginOutputReadLine();var er=p.StandardError.ReadToEndAsync();
-   if(!p.WaitForExit(35000)){p.Kill();p.WaitForExit();throw new Exception("封面请求超时");}
+   if(!p.WaitForExit(35000)){p.Kill();p.WaitForExit();throw new Exception(I.T("封面请求超时","Thumbnail request timed out"));}
    string name=Path.Combine(dir,"cover.jpg");
    if(File.Exists(name))return File.ReadAllBytes(name);
    string reason=Regex.Replace(er.Result,@"https?://\S+","[URL]").Trim().Split('\n')[0];
-   if(reason.Length==0)reason="未提供可用缩略图";
+   if(reason.Length==0)reason=I.T("未提供可用缩略图","No thumbnail available");
    throw new Exception(reason.Substring(0,Math.Min(150,reason.Length)));
   }
  }
  static ulong Decode(string bin,string dir,byte[] bytes){
-  if(bytes.Length<32||bytes[0]==60)throw new Exception("非图片响应");
+  if(bytes.Length<32||bytes[0]==60)throw new Exception(I.T("非图片响应","Not an image"));
   try{return Hash(bytes,false);}catch{}
   string fmt;
   if(Encoding.ASCII.GetString(bytes,8,4)=="WEBP")fmt="webp_pipe";
   else if(Encoding.ASCII.GetString(bytes,4,4)=="ftyp")fmt="mov";
   else if(bytes[0]==255)fmt="jpeg_pipe";
   else if(bytes[0]==137)fmt="png_pipe";
-  else throw new Exception("无法识别的封面格式");
+  else throw new Exception(I.T("无法识别的封面格式","Unknown thumbnail format"));
   string src=Path.Combine(dir,"in.bin"),dst=Path.Combine(dir,"out.png");
   File.WriteAllBytes(src,bytes);
   try{
    Output(Path.Combine(bin,"ffmpeg.exe"),"-v error -nostdin -protocol_whitelist file -f "+fmt+" -i \""+src+"\" -frames:v 1 -vf scale=320:320 -update 1 -y \""+dst+"\"");
    return Hash(File.ReadAllBytes(dst),false);
-  }catch{throw new Exception("解码失败 "+fmt);}
+  }catch{throw new Exception(I.T("解码失败 ","Decode error: ")+fmt);}
  }
  static int Compare(string bin,string link,ulong[] frames,out string via){
   var errors=new List<string>();
   var dir=Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N"))).FullName;
   try{
-   foreach(var mode in new[]{"oEmbed","页面标签","yt-dlp"}){
+   foreach(var mode in new[]{"oEmbed",I.T("页面标签","Page metadata"),"yt-dlp"}){
     string stage=mode;
     try{
      byte[] bytes;
      if(mode=="yt-dlp")bytes=Tool(bin,link,dir);
      else{
       string src=mode=="oEmbed"?Embed(link):Meta(Encoding.UTF8.GetString(Get(link,false)));
-      stage+=" 图片 "+new Uri(src).Host;
+      stage+=I.T(" 图片 "," image ")+new Uri(src).Host;
       bytes=Get(src,true);
      }
-     stage=mode+" 解码";
+     stage=mode+I.T(" 解码"," decode");
      int d=Distance(frames,Decode(bin,dir,bytes));
-     if(d>64)throw new Exception("画面特征不足");
+     if(d>64)throw new Exception(I.T("画面特征不足","Insufficient visual features"));
      via=mode;return d;
     }catch(Exception e){errors.Add(stage+" "+Why(e));}
    }
@@ -185,56 +185,56 @@ static class Scan {
  }
  public static string Search(string bin,string file,Action<string> progress){
   string title=Title(file);
-  progress("正在搜索 TikTok 公开页面…");
+  progress(I.T("正在搜索 TikTok 公开页面…","Searching public TikTok pages…"));
   var links=new HashSet<string>();var notes=new List<string>();int sources=0;
-  var prior=new List<string>();try{prior=Previous(file);links.UnionWith(prior);notes.Add("历史候选 "+prior.Count+" 条");}catch{notes.Add("旧报告读取失败");}
+  var prior=new List<string>();try{prior=Previous(file);links.UnionWith(prior);notes.Add(I.T("历史候选 ","Previous candidates: ")+prior.Count+I.T(" 条"," total"));}catch{notes.Add(I.T("旧报告读取失败","Could not read previous report"));}
   string[] urls={"https://www.bing.com/search?format=rss&q=","https://html.duckduckgo.com/html/?q="};
   for(int i=0;i<2;i++){
    string source=i==0?"Bing":"DuckDuckGo";
    try{
     var html=Encoding.UTF8.GetString(Get(urls[i]+Uri.EscapeDataString("site:tiktok.com "+title),false));
-    var list=Parse(html,i==0);sources++;links.UnionWith(list);notes.Add(source+"  视频链接 "+list.Count);
-   }catch(Exception e){notes.Add(source+"  搜索不可用 "+Why(e));}
+    var list=Parse(html,i==0);sources++;links.UnionWith(list);notes.Add(source+I.T("  视频链接 ","  Video links: ")+list.Count);
+   }catch(Exception e){notes.Add(source+I.T("  搜索不可用 ","  Search unavailable: ")+Why(e));}
   }
   int checkedN=0,hits=0;
   if(links.Count>0){
-   progress("正在本地抽帧…");
+   progress(I.T("正在本地抽帧…","Extracting frames locally…"));
    ulong[] frames=new ulong[0];
    try{frames=Frames(bin,file).SelectMany(b=>new[]{Hash(b,false),Hash(b,true)}).ToArray();}
-   catch(Exception e){notes.Add("抽帧失败 "+Why(e));}
+   catch(Exception e){notes.Add(I.T("抽帧失败 ","Frame extraction failed: ")+Why(e));}
    int index=0;
    foreach(string link in prior.Concat(links).Distinct().Take(10)){
-    progress("正在比对封面 "+(++index)+" / "+Math.Min(links.Count,10));
+    progress(I.T("正在比对封面 ","Comparing cover ")+(++index)+" / "+Math.Min(links.Count,10));
     try{
-     if(frames.Length==0)throw new Exception("本地抽帧失败");
-     if(frames.All(x=>Bits(x)<6||Bits(x)>58))throw new Exception("本地画面特征不足");
+     if(frames.Length==0)throw new Exception(I.T("本地抽帧失败","Local frame extraction failed"));
+     if(frames.All(x=>Bits(x)<6||Bits(x)>58))throw new Exception(I.T("本地画面特征不足","Insufficient detail in local frames"));
      string via;int d=Compare(bin,link,frames,out via);
      if(d>64)throw new Exception();
      checkedN++;if(d<=8)hits++;
-     notes.Add((d<=8?"疑似相似":"未达到阈值")+"  指纹差异 "+d+"/64  "+via+"  "+link);
-    }catch(Exception e){notes.Add("未能比对  "+link+"\r\n    "+Why(e));}
+     notes.Add((d<=8?I.T("疑似相似","Possible match"):I.T("未达到阈值","Below threshold"))+I.T("  指纹差异 ","  Hash distance: ")+d+"/64  "+via+"  "+link);
+    }catch(Exception e){notes.Add(I.T("未能比对  ","Could not compare: ")+link+"\r\n    "+Why(e));}
    }
   }
-  string status=hits>0?"发现疑似相似封面 "+hits+" 条":sources==0?"检查失败，公开搜索不可用":links.Count==0?"未搜到候选，无法判断":checkedN==0?"找到候选，封面比对失败":"已比对的封面未见明显相似";
-  if(sources<2||checkedN<links.Count)status+="（检查不完整）";
-  return status+"\r\n搜索标题  "+title+"\r\n候选 "+links.Count+" 条，成功比对 "+checkedN+" 条\r\n"+string.Join("\r\n",notes)+
-   "\r\n结果仅供初筛。标题改写、封面不同或搜索未收录都会漏检。相似封面不能证明整段视频重复。";
+  string status=hits>0?I.T("发现疑似相似封面 ","Possible cover matches: ")+hits+I.T(" 条"," total"):sources==0?I.T("检查失败，公开搜索不可用","Check failed. Public search unavailable"):links.Count==0?I.T("未搜到候选，无法判断","No candidates found. Inconclusive"):checkedN==0?I.T("找到候选，封面比对失败","Could not compare any covers"):I.T("已比对的封面未见明显相似","No similar covers among those compared");
+  if(sources<2||checkedN<links.Count)status+=I.T("（检查不完整）"," (incomplete)");
+  return status+I.T("\r\n搜索标题  ","\r\nSearch title: ")+title+I.T("\r\n候选 ","\r\nCandidates: ")+links.Count+I.T(" 条，成功比对 ",", compared: ")+checkedN+I.T(" 条\r\n","\r\n")+string.Join("\r\n",notes)+
+   I.T("\r\n结果仅供初筛。标题改写、封面不同或搜索未收录都会漏检。相似封面不能证明整段视频重复。","\r\nScreening only. Changed titles, different covers and unindexed videos can be missed. Similar covers do not establish duplication.");
  }
 }
 partial class BiliSave {
  CheckBox autoScan=new CheckBox();
  void AddScan(){
   autoScan.Checked=true;
-  Put(autoScan,"下载后自动查 TikTok",24,448,205,32);
-  var local=new Button();Put(local,"检查本地视频",442,448,170,35);
-  Put(new Label(),"仅向公开搜索引擎提交标题，不上传视频或截图。",25,485,585,26);
+  Put(autoScan,I.T("下载后自动查 TikTok","Check TikTok after download"),26,318,338,34);
+  var local=new Button();Put(local,I.T("检查本地视频","Check local video"),504,318,188,34);
+  Put(new Label(),I.T("仅向公开搜索引擎提交标题，不上传视频或截图。","Search engines receive titles only. Video and frames stay on this PC."),27,355,665,25);
   local.Click+=async delegate{
    if(busy)return;
-   using(var d=new OpenFileDialog{Filter="视频|*.mp4;*.mov;*.mkv;*.webm;*.avi;*.m4v;*.flv;*.ts"}){
+   using(var d=new OpenFileDialog{Filter=I.T("视频|*.mp4;*.mov;*.mkv;*.webm;*.avi;*.m4v;*.flv;*.ts","Videos|*.mp4;*.mov;*.mkv;*.webm;*.avi;*.m4v;*.flv;*.ts")}){
     if(Directory.Exists(folder.Text))d.InitialDirectory=folder.Text;
     if(d.ShowDialog(this)!=DialogResult.OK)return;
     try{busy=true;go.Enabled=false;log.Clear();await Task.Run(delegate{Setup();});await CheckVideo(d.FileName);}
-    catch(Exception ex){state.Text="检查不完整";Line(ex.GetBaseException().Message);}
+    catch(Exception ex){state.Text=I.T("检查不完整","Check incomplete");Line(ex.GetBaseException().Message);}
     finally{busy=false;go.Enabled=true;}
    }
   };
@@ -242,13 +242,14 @@ partial class BiliSave {
  async Task CheckVideo(string file){
   string report;
   try{report=await Task.Run(delegate{return Scan.Search(bin,file,Status);});}
-  catch(Exception e){report="检查不完整\r\n"+e.GetBaseException().Message;}
+  catch(Exception e){report=I.T("检查不完整\r\n","Check incomplete\r\n")+e.GetBaseException().Message;}
   state.Text=report.Split('\r')[0];Line(report);
   try{
    var dest=Path.ChangeExtension(file,"TikTok-"+DateTime.Now.ToString("yyyyMMdd-HHmmss-fff")+".txt");
    using(var w=new StreamWriter(new FileStream(dest,FileMode.CreateNew,FileAccess.Write),Encoding.UTF8))w.WriteLine(report);
    Line(dest);
-  }catch(Exception e){Line("报告保存失败："+e.Message);}
+  }catch(Exception e){Line(I.T("报告保存失败：","Could not save report: ")+e.Message);}
  }
 }
+
 
